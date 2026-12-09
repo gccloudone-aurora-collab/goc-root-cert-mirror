@@ -1,0 +1,63 @@
+---
+name: Validate GoC Root CA
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Certificate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 #v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Validate certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cert_path="certs/GoC-GdC-Root-A.crt"
+          fingerprint_path="certs/GoC-GdC-Root-A.sha256-fingerprint"
+
+          # Validate certificate format
+          openssl x509 -in "$cert_path" -noout
+
+          # Validate fingerprint
+          actual_fp="$(openssl x509 -in "$cert_path" -noout -sha256 -fingerprint | cut -d= -f2)"
+          expected_fp="$(tr -d '[:space:]' < "$fingerprint_path")"
+
+          if [ "$actual_fp" != "$expected_fp" ]; then
+            echo "::error::Certificate fingerprint mismatch."
+            exit 1
+          fi
+
+          # Validate certificate authority constraints
+          openssl x509 -in "$cert_path" -noout -ext basicConstraints | grep -q "CA:TRUE"
+
+          # Validate certificate signing permissions
+          openssl x509 -in "$cert_path" -noout -ext keyUsage | grep -q "Certificate Sign"
+
+          # Validate certificate subject and issuer
+          subject="$(openssl x509 -in "$cert_path" -noout -subject -nameopt RFC2253 | cut -d= -f2-)"
+          issuer="$(openssl x509 -in "$cert_path" -noout -issuer -nameopt RFC2253 | cut -d= -f2-)"
+
+          test "$subject" = "CN=GOC-GDC-ROOT-A,O=GC,C=CA"
+          test "$subject" = "$issuer"
+
+          # Validate self-signature and validity period
+          openssl verify -check_ss_sig -CAfile "$cert_path" "$cert_path"
+
+          # Display certificate information
+          openssl x509 -in "$cert_path" -noout \
+            -subject -issuer -dates -sha256 -fingerprint
+
+          echo "Certificate validation successful."
