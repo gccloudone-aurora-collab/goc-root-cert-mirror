@@ -1,0 +1,60 @@
+---
+name: Validate Post-Quantum Cryptography
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  validate:
+    name: Validate Post-Quantum Certificate
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Check OpenSSL version
+        run: openssl version
+
+      - name: Generate and validate post-quantum certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          temp_dir="$(mktemp -d)"
+          trap 'rm -rf "$temp_dir"' EXIT
+
+          # Generate post-quantum private key
+          openssl genpkey \
+            -algorithm ML-DSA-65 \
+            -out "$temp_dir/root.key"
+
+          # Generate self-signed root CA certificate
+          openssl req -new -x509 \
+            -key "$temp_dir/root.key" \
+            -out "$temp_dir/root.crt" \
+            -days 1 \
+            -subj "/C=CA/O=Test/CN=PQC-Test-Root" \
+            -addext "basicConstraints=critical,CA:TRUE" \
+            -addext "keyUsage=critical,keyCertSign,cRLSign"
+
+          # Validate certificate format
+          openssl x509 -in "$temp_dir/root.crt" -noout
+
+          # Validate certificate authority constraints
+          openssl x509 -in "$temp_dir/root.crt" -noout \
+            -ext basicConstraints | grep -q "CA:TRUE"
+
+          # Validate self-signature and validity period
+          openssl verify \
+            -check_ss_sig \
+            -CAfile "$temp_dir/root.crt" \
+            "$temp_dir/root.crt"
+
+          # Display certificate information
+          openssl x509 -in "$temp_dir/root.crt" -noout \
+            -subject -issuer -dates -sha256 -fingerprint
+
+          echo "Post-quantum certificate validation successful."
