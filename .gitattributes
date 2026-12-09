@@ -1,0 +1,2 @@
+*.crt text eol=lf
+*.sha256-fingerprint text eol=lf
