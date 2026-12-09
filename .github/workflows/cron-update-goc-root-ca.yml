@@ -131,7 +131,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          branch="automation/update-goc-root-ca"
+          branch="automation/update-goc-root-ca-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
           if [ "$(gh pr list --base main --head "$branch" --state open --json number --jq 'length')" -gt 0 ]; then
             echo "Certificate update pull request already exists."
