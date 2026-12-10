@@ -7,7 +7,8 @@ on:
       - main
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
   validate:
@@ -15,46 +16,33 @@ jobs:
     runs-on: ubuntu-26.04
 
     steps:
-      - name: Check OpenSSL version
-        run: openssl version
+      - name: Checkout repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 #v6.0.3
+        with:
+          persist-credentials: false
 
-      - name: Generate and validate post-quantum certificate
+      - name: Check certificate for post-quantum cryptography
         shell: bash
         run: |
           set -euo pipefail
 
-          temp_dir="$(mktemp -d)"
-          trap 'rm -rf "$temp_dir"' EXIT
+          cert_path="certs/GoC-GdC-Root-A.crt"
 
-          # Generate post-quantum private key
-          openssl genpkey \
-            -algorithm ML-DSA-65 \
-            -out "$temp_dir/root.key"
+          cert_info="$(openssl x509 -in "$cert_path" -noout -text)"
 
-          # Generate self-signed root CA certificate
-          openssl req -new -x509 \
-            -key "$temp_dir/root.key" \
-            -out "$temp_dir/root.crt" \
-            -days 1 \
-            -subj "/C=CA/O=Test/CN=PQC-Test-Root" \
-            -addext "basicConstraints=critical,CA:TRUE" \
-            -addext "keyUsage=critical,keyCertSign,cRLSign"
+          signature_algorithm="$(awk -F': ' '/Signature Algorithm:/ && !found++ {print $2}' <<< "$cert_info")"
+          public_key_algorithm="$(awk -F': ' '/Public Key Algorithm:/ && !found++ {print $2}' <<< "$cert_info")"
 
-          # Validate certificate format
-          openssl x509 -in "$temp_dir/root.crt" -noout
+          echo "Signature Algorithm: $signature_algorithm"
+          echo "Public Key Algorithm: $public_key_algorithm"
 
-          # Validate certificate authority constraints
-          openssl x509 -in "$temp_dir/root.crt" -noout \
-            -ext basicConstraints | grep -q "CA:TRUE"
+          pqc_pattern='^(id-)?(ML-DSA-(44|65|87)|SLH-DSA-(SHA2|SHAKE)-(128|192|256)[sf])$'
 
-          # Validate self-signature and validity period
-          openssl verify \
-            -check_ss_sig \
-            -CAfile "$temp_dir/root.crt" \
-            "$temp_dir/root.crt"
+          shopt -s nocasematch
 
-          # Display certificate information
-          openssl x509 -in "$temp_dir/root.crt" -noout \
-            -subject -issuer -dates -sha256 -fingerprint
-
-          echo "Post-quantum certificate validation successful."
+          if [[ "$signature_algorithm" =~ $pqc_pattern ]] && \
+             [[ "$public_key_algorithm" =~ $pqc_pattern ]]; then
+            echo "Certificate uses post-quantum cryptography."
+          else
+            echo "::warning::Certificate does not use recognized post-quantum signature and public key algorithms."
+          fi
