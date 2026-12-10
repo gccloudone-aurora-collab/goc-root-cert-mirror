@@ -21,7 +21,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check certificate for post-quantum cryptography
+      - name: Validate post-quantum cryptography
         shell: bash
         run: |
           set -euo pipefail
@@ -44,5 +44,6 @@ jobs:
              [[ "$public_key_algorithm" =~ $pqc_pattern ]]; then
             echo "Certificate uses post-quantum cryptography."
           else
-            echo "::warning::Certificate does not use recognized post-quantum signature and public key algorithms."
+            echo "::error::Certificate does not use recognized post-quantum cryptographic algorithms."
+            exit 1
           fi
