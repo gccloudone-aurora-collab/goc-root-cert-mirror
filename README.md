@@ -1,7 +1,7 @@
 # GoC Root CA Certificate Mirror
 [![Update GoC Root CA](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/workflows/cron-update-goc-root-ca.yml/badge.svg)](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/workflows/cron-update-goc-root-ca.yml) [![Validate GoC Root CA](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/workflows/pr-validate-goc-root-ca.yml/badge.svg)](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/workflows/pr-validate-goc-root-ca.yml) [![CodeQL](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/workflows/github-code-scanning/codeql)
 
-👀 [![Validate Post-Quantum Cryptography](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/workflows/pr-validate-post-quantum.yml/badge.svg)](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/workflows/pr-validate-post-quantum.yml)
+[![Validate Post-Quantum Cryptography](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/workflows/pr-validate-post-quantum.yml/badge.svg)](https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror/actions/workflows/pr-validate-post-quantum.yml)
 
 This repository provides a stable GitHub-hosted copy of the Government of Canada Root CA certificate.
 
