@@ -26,7 +26,7 @@ jobs:
       - &start-capture
         name: Start runner capture
         id: sensor
-        uses: gccloudone-aurora-collab/falco-actions/start@b364ac27af0ca67e12cd12f0d19c6a1f97c230e3
+        uses: gccloudone-aurora-collab/falco-actions/start@main
         with:
           mode: analyze
 
@@ -109,14 +109,14 @@ jobs:
         name: Stop runner capture
         id: stop_sensor
         if: ${{ always() && steps.sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/falco-actions/stop@b364ac27af0ca67e12cd12f0d19c6a1f97c230e3
+        uses: gccloudone-aurora-collab/falco-actions/stop@main
         with:
           mode: analyze
 
       - &analyze-capture
         name: Analyze runner capture
         if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/falco-actions/analyze@b364ac27af0ca67e12cd12f0d19c6a1f97c230e3
+        uses: gccloudone-aurora-collab/falco-actions/analyze@main
         with:
           capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
           extract-processes: true
