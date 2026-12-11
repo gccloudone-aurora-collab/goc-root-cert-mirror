@@ -68,7 +68,7 @@
     goc_check_worker and fd.type in (ipv4, ipv6) and fd.l4proto = tcp and fd.rport > 0 and not (
       (fd.rport = 443 and (goc_check_node or proc.exepath in ('/usr/lib/git-core/git-remote-http', '/usr/lib/git-core/git-remote-https'))) or
       (proc.exepath = /usr/bin/curl and fd.rport in (80, 443)) or
-      (fd.rport = 53 and fd.rip in (127.0.0.0/8, ::1)))
+      (fd.rport = 53 and (fd.rnet = '127.0.0.0/8' or fd.rip = '::1')))
   output: >-
     GoC CA Check Unexpected TCP Connection (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type remote=%fd.rip port=%fd.rport)
   source: syscall

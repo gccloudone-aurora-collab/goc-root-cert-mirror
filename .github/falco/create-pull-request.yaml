@@ -1,0 +1,128 @@
+# Baseline: gccloudone-aurora-collab/goc-root-cert-mirror run 48703753089, create-pull-request.
+# Replay scope: host processes descended from the Actions worker, including privileged children.
+# Artifact backends, IP addresses, image versions and hashes can change between runs.
+
+- macro: goc_pr_worker
+  condition: >-
+    container.id = host and proc.aname = Runner.Worker
+
+- macro: goc_pr_exec
+  condition: >-
+    evt.type in (execve, execveat) and evt.rawres = 0 and goc_pr_worker
+
+- macro: goc_pr_node
+  condition: >-
+    proc.exepath regex '/(opt/runner-cache|home/runner/actions-runner/(cached/[^/]+|[^/]+))/externals/node[0-9]+/bin/node' or
+    proc.exepath regex '/home/runner/actions-runner/externals/node[0-9]+/bin/node'
+
+- list: goc_pr_tools
+  items:
+    - /usr/bin/basename
+    - /usr/bin/bash
+    - /usr/bin/dash
+    - /usr/bin/docker
+    - /usr/bin/envsubst
+    - /usr/bin/gettext
+    - /usr/bin/gh
+    - /usr/bin/git
+    - /usr/bin/grep
+    - /usr/bin/jq
+    - /usr/bin/sed
+    - /usr/bin/uname
+    - /usr/lib/cargo/bin/coreutils/basename
+    - /usr/lib/cargo/bin/coreutils/uname
+    - /usr/lib/git-core/git
+    - /usr/lib/git-core/git-remote-http
+    - /usr/lib/git-core/git-remote-https
+
+- rule: GoC CA PR Unexpected Executable
+  desc: A workflow descendant executed a binary outside the job inventory.
+  condition: >-
+    goc_pr_exec and not (proc.exepath in (goc_pr_tools) or goc_pr_node)
+  output: >-
+    GoC CA PR Unexpected Executable (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, pr]
+
+- rule: GoC CA PR Unexpected TCP Connection
+  desc: A workflow descendant initiated TCP outside the expected executable and remote-port pairs.
+  condition: >-
+    evt.type = connect and (evt.rawres = 0 or evt.res = EINPROGRESS) and
+    goc_pr_worker and fd.type in (ipv4, ipv6) and fd.l4proto = tcp and fd.rport > 0 and not (
+      (fd.rport = 443 and (goc_pr_node or proc.exepath in ('/usr/bin/gh', '/usr/lib/git-core/git-remote-http', '/usr/lib/git-core/git-remote-https'))) or
+      (fd.rport = 53 and (fd.rnet = '127.0.0.0/8' or fd.rip = '::1')))
+  output: >-
+    GoC CA PR Unexpected TCP Connection (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type remote=%fd.rip port=%fd.rport)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, pr]
+
+- rule: GoC CA PR Unexpected Repository Write
+  desc: A workflow process opened a working-tree file for writing outside checkout or the two expected update outputs.
+  condition: >-
+    evt.type in (open, openat, openat2, creat) and evt.is_open_write = true and evt.rawres >= 0 and
+    goc_pr_worker and fd.name startswith '/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/' and
+    not (fd.name startswith '/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/.git/' or (proc.exepath = /usr/bin/git and proc.pname in (node, MainThread) and proc.args startswith 'checkout ') or
+      (fd.name in ('/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/certs/GoC-GdC-Root-A.crt', '/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/certs/GoC-GdC-Root-A.sha256-fingerprint') and goc_pr_node and proc.args contains '/_actions/actions/download-artifact/'))
+  output: >-
+    GoC CA PR Unexpected Repository Write (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type file=%fd.name)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, pr]
+
+- rule: GoC CA PR Unexpected Docker Command
+  desc: The workflow invoked Docker outside the sensor inspection and stop commands.
+  condition: >-
+    goc_pr_exec and proc.exepath = /usr/bin/docker and not (
+        proc.args = 'inspect -f {{.Config.Image}} capture' or
+        proc.args = 'inspect -f {{.Image}} capture' or
+        proc.args = 'inspect -f {{.State.Running}} capture' or
+        proc.args = 'inspect capture' or
+        proc.args = 'ps --filter name=capture --filter status=running' or
+        proc.args = 'stop --timeout 30 capture')
+  output: >-
+    GoC CA PR Unexpected Docker Command (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, pr]
+
+- rule: GoC CA PR Unexpected Git Command
+  desc: A workflow shell invoked Git outside the certificate commit and push sequence.
+  condition: >-
+    goc_pr_exec and proc.exepath in (/usr/bin/git, /usr/lib/git-core/git) and proc.pname = bash and not (
+        proc.args = 'config user.name github-actions[bot]' or
+        proc.args = 'config user.email github-actions[bot]@users.noreply.github.com' or
+        proc.args = 'add certs/GoC-GdC-Root-A.crt certs/GoC-GdC-Root-A.sha256-fingerprint' or
+        proc.args = 'diff --cached --quiet' or
+        proc.args = 'commit -m chore: update GoC root CA certificate and fingerprint' or
+        proc.args regex '(switch -c|push origin) automation/update-goc-root-ca-[0-9]+-[0-9]+')
+  output: >-
+    GoC CA PR Unexpected Git Command (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, pr]
+
+- rule: GoC CA PR Unexpected GitHub CLI Command
+  desc: gh executed outside listing update PRs or creating the certificate PR against main.
+  condition: >-
+    goc_pr_exec and proc.exepath = /usr/bin/gh and not (proc.pname = bash and (
+      proc.args = 'pr list --base main --state open --json headRefName --jq [.[] | select(.headRefName | startswith("automation/update-goc-root-ca-"))] | length' or
+      proc.args regex 'pr create --base main --head automation/update-goc-root-ca-[0-9]+-[0-9]+ --title Update GoC Root CA certificate --body An upstream certificate change was detected[.] Independently verify the proposed certificate fingerprint before approving[.]'))
+  output: >-
+    GoC CA PR Unexpected GitHub CLI Command (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, pr]
+
+- rule: GoC CA PR Unexpected Git Remote
+  desc: Git started HTTP transport for a different remote or repository.
+  condition: >-
+    goc_pr_exec and proc.exepath in (/usr/lib/git-core/git-remote-http, /usr/lib/git-core/git-remote-https)
+    and not (proc.args in ('origin https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror',
+                           'origin https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror.git'))
+  output: >-
+    GoC CA PR unexpected Git HTTP transport (exe=%proc.exepath parent=%proc.pname)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, pr]
