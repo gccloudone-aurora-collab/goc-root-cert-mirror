@@ -105,11 +105,14 @@
   priority: WARNING
   tags: [goc_ca_baseline, check]
 
+# Falco limits each filter literal to 256 bytes. Match the fixed curl prefix
+# separately; the regex skips exactly its length before checking the suffix.
 - rule: GoC CA Check Unexpected Certificate Fetch
   desc: curl executed outside the expected single upstream download command.
   condition: >-
     goc_check_exec and proc.exepath = /usr/bin/curl and not (proc.pname = bash and
-      proc.args regex '-4 -sfL --user-agent Mozilla/5[.]0 [(]X11; Linux x86_64[)] AppleWebKit/537[.]36 [(]KHTML, like Gecko[)] Chrome/120[.]0[.]0[.]0 Safari/537[.]36 --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 --retry-all-errors http://pki-icp[.]canada[.]ca/aia/GoC-GdC-Root-A[.]crt -o /tmp/tmp[.][a-zA-Z0-9]+')
+      proc.args startswith '-4 -sfL --user-agent Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36' and
+      proc.args regex '.{122} --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 --retry-all-errors http://pki-icp[.]canada[.]ca/aia/GoC-GdC-Root-A[.]crt -o /tmp/tmp[.][a-zA-Z0-9]+')
   output: >-
     GoC CA Check Unexpected Certificate Fetch (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
   source: syscall
