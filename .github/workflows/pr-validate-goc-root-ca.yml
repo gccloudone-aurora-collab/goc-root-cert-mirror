@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   validate:
@@ -15,8 +16,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Start runner capture
+        id: sensor
+        uses: gccloudone-aurora-collab/falco-actions/start@main
+        with:
+          mode: analyze
+
       - name: Checkout repository
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 #v6.0.3
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           persist-credentials: false
 
@@ -61,3 +68,33 @@ jobs:
             -subject -issuer -dates -sha256 -fingerprint
 
           echo "Certificate validation successful."
+
+      - name: Stop runner capture
+        id: stop_sensor
+        if: ${{ always() && steps.sensor.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/falco-actions/stop@main
+        with:
+          mode: analyze
+
+      - name: Analyze baseline capture
+        if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/falco-actions/analyze@main
+        with:
+          capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
+          cicd-rules: false
+          extract-processes: true
+          extract-connections: true
+          extract-dns: true
+          extract-written-files: true
+          extract-containers: true
+          # Stop already uploads hashes. Skip the immediate re-download during replay.
+          extract-hashes: false
+
+      - name: Archive baseline evidence
+        if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}
+        uses: actions/upload-artifact/merge@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-validate-${{ github.run_attempt }}
+          pattern: "{capture,hashes}"
+          delete-merged: true
+          retention-days: 7
