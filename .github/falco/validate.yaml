@@ -1,0 +1,150 @@
+# Validate GoC Root CA / validate
+# Baseline: run 48709857210, PR #7, GitHub-hosted Ubuntu, Falco 0.45.2.
+# Scope: host processes descended from the GitHub Actions worker during capture.
+
+- macro: goc_validate_job
+  condition: container.id = host and proc.aname = Runner.Worker
+
+- macro: goc_validate_exec
+  condition: goc_validate_job and evt.type in (execve, execveat) and evt.rawres = 0
+
+- macro: goc_validate_checkout_node
+  condition: >
+    proc.exepath regex '/(opt/runner-cache|home/runner/actions-runner(/cached/[^/]+)?)/externals/node[0-9]+/bin/node'
+    and proc.args regex '/home/runner/work/_actions/actions/checkout/[^/]+/dist/index[.]js'
+
+- macro: goc_validate_checkout_descendant
+  condition: >
+    proc.acmdline regex '[^ ]+ /home/runner/work/_actions/actions/checkout/[^/]+/dist/index[.]js'
+
+- list: goc_validate_git_binaries
+  items: [/usr/bin/git, /usr/lib/git-core/git]
+
+- list: goc_validate_git_http
+  items: [/usr/lib/git-core/git-remote-http, /usr/lib/git-core/git-remote-https]
+
+- list: goc_validate_shell_tools
+  items:
+    - /usr/bin/bash
+    - /usr/bin/dash
+    - /usr/bin/openssl
+    - /usr/bin/grep
+    - /usr/bin/jq
+    - /usr/bin/sed
+    - /usr/bin/envsubst
+    - /usr/bin/gettext
+    - /usr/bin/basename
+    - /usr/bin/cut
+    - /usr/bin/tr
+    - /usr/bin/uname
+    - /usr/lib/cargo/bin/coreutils/basename
+    - /usr/lib/cargo/bin/coreutils/cut
+    - /usr/lib/cargo/bin/coreutils/tr
+    - /usr/lib/cargo/bin/coreutils/uname
+
+- list: goc_validate_sensor_docker_commands
+  items:
+    - 'inspect capture'
+    - 'inspect -f {{.Config.Image}} capture'
+    - 'inspect -f {{.Image}} capture'
+    - 'inspect -f {{.State.Running}} capture'
+    - 'ps --filter name=capture --filter status=running'
+    - 'stop --timeout 30 capture'
+
+- rule: GoC CA Validate Unexpected Executable
+  desc: A job process executed a binary outside the validation, checkout, and sensor profile.
+  condition: >
+    goc_validate_exec and not (
+      proc.exepath in (goc_validate_shell_tools)
+      or goc_validate_checkout_node
+      or (proc.exepath in (goc_validate_git_binaries, goc_validate_git_http) and goc_validate_checkout_descendant)
+      or (proc.exepath = /usr/bin/docker and proc.args in (goc_validate_sensor_docker_commands)))
+  output: >
+    Unexpected validation-job execution (exe=%proc.exepath parent=%proc.pname user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags: [github_actions, goc_root_ca, validate]
+
+- list: goc_validate_openssl_commands
+  items:
+    - 'x509 -in certs/GoC-GdC-Root-A.crt -noout'
+    - 'x509 -in certs/GoC-GdC-Root-A.crt -noout -sha256 -fingerprint'
+    - 'x509 -in certs/GoC-GdC-Root-A.crt -noout -ext basicConstraints'
+    - 'x509 -in certs/GoC-GdC-Root-A.crt -noout -ext keyUsage'
+    - 'x509 -in certs/GoC-GdC-Root-A.crt -noout -subject -nameopt RFC2253'
+    - 'x509 -in certs/GoC-GdC-Root-A.crt -noout -issuer -nameopt RFC2253'
+    - 'verify -check_ss_sig -CAfile certs/GoC-GdC-Root-A.crt certs/GoC-GdC-Root-A.crt'
+    - 'x509 -in certs/GoC-GdC-Root-A.crt -noout -subject -issuer -dates -sha256 -fingerprint'
+
+- rule: GoC CA Validate Unexpected OpenSSL Command
+  desc: OpenSSL executed outside the expected checks of the repository root certificate.
+  condition: >
+    goc_validate_exec and proc.exepath = /usr/bin/openssl
+    and not (proc.pname = bash and proc.args in (goc_validate_openssl_commands))
+  output: >
+    Unexpected OpenSSL operation (exe=%proc.exepath parent=%proc.pname user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags: [github_actions, goc_root_ca, validate]
+
+- macro: goc_validate_mirror_transport
+  condition: >
+    proc.exepath in (goc_validate_git_http)
+    and proc.args in ('origin https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror',
+      'origin https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror.git')
+    and goc_validate_checkout_descendant
+
+- rule: GoC CA Validate Unexpected Git Remote
+  desc: A Git HTTP helper executed outside checkout of the certificate mirror.
+  condition: >
+    goc_validate_exec and proc.exepath in (goc_validate_git_http)
+    and not goc_validate_mirror_transport
+  output: >
+    Unexpected Git HTTP transport (exe=%proc.exepath parent=%proc.pname user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags: [github_actions, goc_root_ca, validate]
+
+- rule: GoC CA Validate Git Push Invoked
+  desc: Git invoked the push subcommand in a validation job with no publishing role.
+  condition: >
+    goc_validate_exec and proc.exepath in (goc_validate_git_binaries)
+    and proc.args regex '((-C|-c) [^ ]+ |--(git-dir|work-tree)=[^ ]+ )*push( .*)?'
+  output: >
+    Git push invoked during validation (exe=%proc.exepath parent=%proc.pname user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags: [github_actions, goc_root_ca, validate]
+
+- rule: GoC CA Validate Unexpected TCP Connection
+  desc: A job process initiated TCP outside the expected checkout HTTPS and loopback DNS traffic.
+  condition: >
+    goc_validate_job and evt.type = connect and (evt.rawres = 0 or evt.res = EINPROGRESS)
+    and fd.type in (ipv4, ipv6) and fd.l4proto = tcp and fd.rport > 0
+    and not ((fd.rport = 443 and (goc_validate_mirror_transport or goc_validate_checkout_node))
+      or (fd.rport = 53 and (fd.rnet = '127.0.0.0/8' or fd.rip = '::1')))
+  output: >
+    Unexpected TCP connection (exe=%proc.exepath parent=%proc.pname remote=%fd.rip port=%fd.rport)
+  priority: WARNING
+  source: syscall
+  tags: [github_actions, goc_root_ca, validate]
+
+- macro: goc_validate_checkout_write
+  condition: >
+    proc.exepath in (goc_validate_git_binaries)
+    and goc_validate_checkout_descendant
+    and (proc.args startswith 'checkout '
+      or fd.name startswith '/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/.git/')
+
+- rule: GoC CA Validate Unexpected Repository Write
+  desc: A job process opened a repository path for writing outside checkout.
+  condition: >
+    goc_validate_job and evt.type in (open, openat, openat2, creat)
+    and evt.rawres >= 0 and evt.is_open_write = true
+    and fd.name startswith '/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/'
+    and not goc_validate_checkout_write
+  output: >
+    Repository file opened for writing (file=%fd.name exe=%proc.exepath parent=%proc.pname)
+  priority: WARNING
+  source: syscall
+  tags: [github_actions, goc_root_ca, validate]

@@ -76,11 +76,12 @@ jobs:
         with:
           mode: analyze
 
-      - name: Analyze baseline capture
+      - name: Analyze capture with validation rules
         if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}
         uses: gccloudone-aurora-collab/falco-actions/analyze@main
         with:
           capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
+          custom-rule-file: '${{ github.workspace }}/.github/falco/${{ github.job }}.yaml'
           cicd-rules: false
           extract-processes: true
           extract-connections: true
@@ -90,7 +91,7 @@ jobs:
           # Stop already uploads hashes. Skip the immediate re-download during replay.
           extract-hashes: false
 
-      - name: Archive baseline evidence
+      - name: Archive validation evidence
         if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}
         uses: actions/upload-artifact/merge@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
