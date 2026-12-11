@@ -114,10 +114,13 @@ jobs:
           mode: analyze
 
       - &analyze-capture
+        id: analyze
         name: Analyze runner capture
         if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}
         uses: gccloudone-aurora-collab/falco-actions/analyze@main
         with:
+          custom-rule-file: '${{ github.workspace }}/.github/falco/${{ github.job }}.yaml'
+          cicd-rules: false
           capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
           extract-processes: true
           extract-connections: true
@@ -125,6 +128,24 @@ jobs:
           extract-written-files: true
           extract-containers: true
           extract-hashes: true
+
+      - &report-deviations
+        name: Report signature deviations
+        if: ${{ !cancelled() && steps.analyze.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          findings=""
+          if [[ -s /tmp/detection_events.json ]]; then
+            findings=$(jq -sr '[.[] | select(.rule | startswith("GoC CA "))] |
+              group_by(.rule) | .[] | "- " + .[0].rule + " (" + (length | tostring) + ")"' /tmp/detection_events.json)
+          fi
+          if [[ -n "$findings" ]]; then
+            echo "::warning::Falco observed deviations from the $GITHUB_JOB signature. See the job summary."
+            printf '### Falco signature deviations\n\n%s\n' "$findings" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Falco recorded no matches for the $GITHUB_JOB deviation rules." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # Falco stop and analyze share the fixed artifact names "capture" and "hashes".
       # Archive them after replay to free both names for the next monitored job.
@@ -199,4 +220,5 @@ jobs:
 
       - *stop-capture
       - *analyze-capture
+      - *report-deviations
       - *archive-capture

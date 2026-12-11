@@ -1,0 +1,149 @@
+# Baseline: gccloudone-aurora-collab/goc-root-cert-mirror run 48703753089, check-and-download.
+# Replay scope: host processes descended from the Actions worker, including privileged children.
+# Artifact backends, IP addresses, image versions and hashes can change between runs.
+
+- macro: goc_check_worker
+  condition: >-
+    container.id = host and proc.aname = Runner.Worker
+
+- macro: goc_check_exec
+  condition: >-
+    evt.type in (execve, execveat) and evt.rawres = 0 and goc_check_worker
+
+- macro: goc_check_node
+  condition: >-
+    proc.exepath regex '/(opt/runner-cache|home/runner/actions-runner/(cached/[^/]+|[^/]+))/externals/node[0-9]+/bin/node' or
+    proc.exepath regex '/home/runner/actions-runner/externals/node[0-9]+/bin/node'
+
+- list: goc_check_tools
+  items:
+    - /usr/bin/basename
+    - /usr/bin/bash
+    - /usr/bin/cmp
+    - /usr/bin/cp
+    - /usr/bin/curl
+    - /usr/bin/cut
+    - /usr/bin/dash
+    - /usr/bin/docker
+    - /usr/bin/envsubst
+    - /usr/bin/gettext
+    - /usr/bin/git
+    - /usr/bin/gnucp
+    - /usr/bin/gnumv
+    - /usr/bin/gnurm
+    - /usr/bin/grep
+    - /usr/bin/jq
+    - /usr/bin/mkdir
+    - /usr/bin/mktemp
+    - /usr/bin/mv
+    - /usr/bin/openssl
+    - /usr/bin/rm
+    - /usr/bin/sed
+    - /usr/bin/tr
+    - /usr/bin/uname
+    - /usr/lib/cargo/bin/coreutils/basename
+    - /usr/lib/cargo/bin/coreutils/cut
+    - /usr/lib/cargo/bin/coreutils/mkdir
+    - /usr/lib/cargo/bin/coreutils/mktemp
+    - /usr/lib/cargo/bin/coreutils/tr
+    - /usr/lib/cargo/bin/coreutils/uname
+    - /usr/lib/git-core/git
+    - /usr/lib/git-core/git-remote-http
+    - /usr/lib/git-core/git-remote-https
+
+- rule: GoC CA Check Unexpected Executable
+  desc: A workflow descendant executed a binary outside the job inventory.
+  condition: >-
+    goc_check_exec and not (proc.exepath in (goc_check_tools) or goc_check_node)
+  output: >-
+    GoC CA Check Unexpected Executable (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, check]
+
+- rule: GoC CA Check Unexpected TCP Connection
+  desc: A workflow descendant initiated TCP outside the expected executable and remote-port pairs.
+  condition: >-
+    evt.type = connect and (evt.rawres = 0 or evt.res = EINPROGRESS) and
+    goc_check_worker and fd.type in (ipv4, ipv6) and fd.l4proto = tcp and fd.rport > 0 and not (
+      (fd.rport = 443 and (goc_check_node or proc.exepath in ('/usr/lib/git-core/git-remote-http', '/usr/lib/git-core/git-remote-https'))) or
+      (proc.exepath = /usr/bin/curl and fd.rport in (80, 443)) or
+      (fd.rport = 53 and fd.rip in (127.0.0.0/8, ::1)))
+  output: >-
+    GoC CA Check Unexpected TCP Connection (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type remote=%fd.rip port=%fd.rport)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, check]
+
+- rule: GoC CA Check Unexpected Repository Write
+  desc: A workflow process opened a working-tree file for writing outside checkout or the two expected update outputs.
+  condition: >-
+    evt.type in (open, openat, openat2, creat) and evt.is_open_write = true and evt.rawres >= 0 and
+    goc_check_worker and fd.name startswith '/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/' and
+    not (fd.name startswith '/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/.git/' or (proc.exepath = /usr/bin/git and proc.pname in (node, MainThread) and proc.args startswith 'checkout ') or
+      (fd.name = /home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/certs/GoC-GdC-Root-A.crt and proc.exepath in (/usr/bin/gnucp, /usr/bin/cp) and proc.pname = bash) or
+      (fd.name = /home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/certs/GoC-GdC-Root-A.sha256-fingerprint and proc.exepath = /usr/bin/bash))
+  output: >-
+    GoC CA Check Unexpected Repository Write (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type file=%fd.name)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, check]
+
+- rule: GoC CA Check Unexpected Docker Command
+  desc: The workflow invoked Docker outside the sensor inspection and stop commands.
+  condition: >-
+    goc_check_exec and proc.exepath = /usr/bin/docker and not (
+        proc.args = 'inspect -f {{.Config.Image}} capture' or
+        proc.args = 'inspect -f {{.Image}} capture' or
+        proc.args = 'inspect -f {{.State.Running}} capture' or
+        proc.args = 'inspect capture' or
+        proc.args = 'ps --filter name=capture --filter status=running' or
+        proc.args = 'stop --timeout 30 capture')
+  output: >-
+    GoC CA Check Unexpected Docker Command (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, check]
+
+- rule: GoC CA Check Unexpected Certificate Fetch
+  desc: curl executed outside the expected single upstream download command.
+  condition: >-
+    goc_check_exec and proc.exepath = /usr/bin/curl and not (proc.pname = bash and
+      proc.args regex '-4 -sfL --user-agent Mozilla/5[.]0 [(]X11; Linux x86_64[)] AppleWebKit/537[.]36 [(]KHTML, like Gecko[)] Chrome/120[.]0[.]0[.]0 Safari/537[.]36 --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 --retry-all-errors http://pki-icp[.]canada[.]ca/aia/GoC-GdC-Root-A[.]crt -o /tmp/tmp[.][a-zA-Z0-9]+')
+  output: >-
+    GoC CA Check Unexpected Certificate Fetch (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, check]
+
+- rule: GoC CA Check Unexpected OpenSSL Command
+  desc: OpenSSL executed outside PEM conversion and SHA-256 fingerprinting.
+  condition: >-
+    goc_check_exec and proc.exepath = /usr/bin/openssl and not (proc.pname = bash and
+      proc.args regex 'x509 -in /tmp/tmp[.][A-Za-z0-9]+ (-outform PEM -out /tmp/tmp[.][A-Za-z0-9]+[.]pem|-noout -sha256 -fingerprint)')
+  output: >-
+    GoC CA Check Unexpected OpenSSL Command (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, check]
+
+- rule: GoC CA Check Unexpected Git Remote
+  desc: Git started HTTP transport for a different remote or repository.
+  condition: >-
+    goc_check_exec and proc.exepath in (/usr/lib/git-core/git-remote-http, /usr/lib/git-core/git-remote-https)
+    and not (proc.args in ('origin https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror',
+                           'origin https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror.git'))
+  output: >-
+    GoC CA Check unexpected Git HTTP transport (exe=%proc.exepath parent=%proc.pname)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, check]
+
+- rule: GoC CA Check Unexpected Shell Git
+  desc: Checkout uses Git through Node. The certificate comparison shell has no Git operations.
+  condition: >-
+    goc_check_exec and proc.exepath in (/usr/bin/git, /usr/lib/git-core/git) and proc.pname = bash
+  output: GoC CA Check shell invoked Git (exe=%proc.exepath parent=%proc.pname)
+  source: syscall
+  priority: WARNING
+  tags: [goc_ca_baseline, check]
