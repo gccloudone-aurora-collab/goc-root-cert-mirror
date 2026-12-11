@@ -25,6 +25,7 @@ jobs:
       has_changes: ${{ steps.compare.outputs.has_changes }}
       capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
       capture-status: ${{ steps.stop-sensor.outcome }}
+      artifact-prefix: check-and-download-${{ github.run_attempt }}
 
     steps:
       - name: Start Sensor Capture
@@ -32,6 +33,8 @@ jobs:
         uses: gccloudone-aurora-collab/falco-actions/start@main
         with:
           mode: analyze
+
+      # BEGIN - Normal Pipeline Workload
 
       - name: Checkout repository
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -113,15 +116,18 @@ jobs:
             certs/GoC-GdC-Root-A.sha256-fingerprint
           retention-days: 1
 
+      # END - Normal Pipeline Workload
+
       - name: Stop Sensor Capture
         id: stop-sensor
         if: ${{ always() && steps.sensor.outcome == 'success' }}
         uses: gccloudone-aurora-collab/falco-actions/stop@main
         with:
           mode: analyze
+          artifact-prefix: check-and-download-${{ github.run_attempt }}
 
-  analyze-behaviour:
-    name: Behavioural Discovery
+  analyze-check-and-download:
+    name: Behavioural Discovery - Certificate Check
     needs: check-and-download
     if: ${{ !cancelled() && needs.check-and-download.outputs.capture-status == 'success' }}
     runs-on: ubuntu-latest
@@ -139,6 +145,7 @@ jobs:
       - name: Analyze Runner Behaviour
         uses: gccloudone-aurora-collab/falco-actions/analyze@main
         with:
+          artifact-prefix: ${{ needs.check-and-download.outputs.artifact-prefix }}
           capture-image-ref: ${{ needs.check-and-download.outputs.capture-image-ref }}
           cicd-rules: 'false'
           extract-connections: 'true'
@@ -175,8 +182,22 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: read
+
+    outputs:
+      capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
+      capture-status: ${{ steps.stop-sensor.outcome }}
+      artifact-prefix: create-pull-request-${{ github.run_attempt }}
 
     steps:
+      - name: Start Sensor Capture
+        id: sensor
+        uses: gccloudone-aurora-collab/falco-actions/start@main
+        with:
+          mode: analyze
+
+      # BEGIN - Normal Pipeline Workload
+
       - name: Checkout repository
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
@@ -223,3 +244,60 @@ jobs:
             --head "$branch" \
             --title "Update GoC Root CA certificate" \
             --body "An upstream certificate change was detected. Independently verify the proposed certificate fingerprint before approving."
+
+      # END - Normal Pipeline Workload
+
+      - name: Stop Sensor Capture
+        id: stop-sensor
+        if: ${{ always() && steps.sensor.outcome == 'success' }}
+        uses: gccloudone-aurora-collab/falco-actions/stop@main
+        with:
+          mode: analyze
+          artifact-prefix: create-pull-request-${{ github.run_attempt }}
+
+  analyze-create-pull-request:
+    name: Behavioural Discovery - Pull Request
+    needs: create-pull-request
+    if: ${{ !cancelled() && needs.create-pull-request.outputs.capture-status == 'success' }}
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Analyze Runner Behaviour
+        uses: gccloudone-aurora-collab/falco-actions/analyze@main
+        with:
+          artifact-prefix: ${{ needs.create-pull-request.outputs.artifact-prefix }}
+          capture-image-ref: ${{ needs.create-pull-request.outputs.capture-image-ref }}
+          cicd-rules: 'false'
+          extract-connections: 'true'
+          extract-written-files: 'true'
+          extract-processes: 'true'
+          extract-dns: 'true'
+          extract-containers: 'true'
+          extract-hashes: 'true'
+
+      - name: Upload Behavioural Evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: behavioural-evidence-create-pull-request-${{ github.run_attempt }}
+          path: |
+            /tmp/outbound.txt
+            /tmp/files_written.txt
+            /tmp/proc.txt
+            /tmp/dns_extract_json.txt
+            /tmp/containers.txt
+            /tmp/hashes.txt
+            /tmp/detection_events.json
+            /tmp/capture-metadata.json
+            /tmp/steps.json
+          retention-days: 30
+          if-no-files-found: warn
