@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Start runner capture
         id: sensor
-        uses: gccloudone-aurora-collab/ghost-based-sensors/start@e0c6669b38866da3fcc11ae95f1baba4b3dc68e2 # v1.2.0
+        uses: gccloudone-aurora-collab/ghost-based-sensors/start@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
         with:
           mode: analyze
 
@@ -72,13 +72,13 @@ jobs:
       - name: Stop runner capture
         id: stop_sensor
         if: ${{ always() && steps.sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@e0c6669b38866da3fcc11ae95f1baba4b3dc68e2 # v1.2.0
+        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
         with:
           mode: analyze
 
       - name: Analyze capture with validation rules
         if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@e0c6669b38866da3fcc11ae95f1baba4b3dc68e2 # v1.2.0
+        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
         with:
           capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
           custom-rule-file: '${{ github.workspace }}/.github/falco/${{ github.job }}.yaml'
