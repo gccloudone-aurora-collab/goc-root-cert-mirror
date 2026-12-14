@@ -1,0 +1,128 @@
+# Derived from .github/falco/create-pull-request.yaml. Load through GBS /protect
+# after checkout so every selector is scoped to this worker and host PID namespace.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: goc-ca-create-pull-request
+spec:
+  kprobes:
+    - call: security_file_open
+      syscall: false
+      args:
+        - index: 0
+          type: file
+        - index: 0
+          type: uint32
+          resolve: f_flags
+      selectors:
+        - label: unexpected-repository-write
+          matchArgs:
+            - index: 0
+              operator: Prefix
+              values: ["$GITHUB_WORKSPACE/"]
+            - index: 0
+              operator: NotPrefix
+              values:
+                - "$GITHUB_WORKSPACE/.git/"
+                # upload-artifact/merge creates a randomly suffixed directory.
+                - "$GITHUB_WORKSPACE/merge-artifact"
+            - index: 0
+              operator: NotEqual
+              values:
+                - "$GITHUB_WORKSPACE/certs/GoC-GdC-Root-A.crt"
+                - "$GITHUB_WORKSPACE/certs/GoC-GdC-Root-A.sha256-fingerprint"
+                # GBS /analyze redirects GitHub job metadata to these files.
+                - "$GITHUB_WORKSPACE/jobs.json"
+                - "$GITHUB_WORKSPACE/steps.json"
+            # The second captured argument is f_flags. Test O_WRONLY or O_RDWR.
+            - &write
+              args: [1]
+              operator: Mask
+              values: ["1", "2"]
+          matchActions: &deny
+            - action: Override
+              argError: -13
+        # Runner Node paths vary. Falco checks the download-artifact command line.
+        - label: unexpected-artifact-writer
+          matchBinaries:
+            - operator: NotPostfix
+              values: ["/bin/node"]
+          matchArgs:
+            - index: 0
+              operator: Equal
+              values:
+                - "$GITHUB_WORKSPACE/certs/GoC-GdC-Root-A.crt"
+                - "$GITHUB_WORKSPACE/certs/GoC-GdC-Root-A.sha256-fingerprint"
+            - *write
+          matchActions: *deny
+        - label: unexpected-metadata-writer
+          matchBinaries:
+            - operator: NotIn
+              values: ["/usr/bin/bash"]
+          matchArgs:
+            - index: 0
+              operator: Equal
+              values: ["$GITHUB_WORKSPACE/jobs.json", "$GITHUB_WORKSPACE/steps.json"]
+            - *write
+          matchActions: *deny
+        - label: unexpected-archive-writer
+          matchBinaries:
+            - operator: NotPostfix
+              values: ["/bin/node"]
+          matchArgs:
+            - index: 0
+              operator: Prefix
+              values: ["$GITHUB_WORKSPACE/merge-artifact"]
+            - *write
+          matchActions: *deny
+
+    # At connect time the supplied sockaddr contains the peer in SAddr and SPort.
+    # HTTPS is also needed by GBS replay. Falco checks the workload's HTTPS clients.
+    - call: security_socket_connect
+      syscall: false
+      args:
+        - index: 0
+          type: socket
+        - index: 1
+          type: sockaddr
+      selectors:
+        - label: unexpected-tcp-port
+          matchArgs:
+            - &tcp
+              index: 0
+              operator: Protocol
+              values: ["IPPROTO_TCP"]
+            - &ip
+              index: 1
+              operator: Family
+              values: ["AF_INET", "AF_INET6"]
+            - index: 1
+              operator: NotSPort
+              values: ["53", "443"]
+          matchActions: *deny
+        - label: nonlocal-tcp-dns
+          matchArgs:
+            - *tcp
+            - *ip
+            - index: 1
+              operator: SPort
+              values: ["53"]
+            - index: 1
+              operator: NotSAddr
+              values: ["127.0.0.0/8", "::1/128"]
+          matchActions: *deny
+
+    # Neither job's executable inventory includes programs in the working tree
+    # or temporary directories. Falco checks the full inventory and arguments.
+    - call: security_bprm_check
+      syscall: false
+      args:
+        - index: 0
+          type: linux_binprm
+      selectors:
+        - label: unexpected-executable-location
+          matchArgs:
+            - index: 0
+              operator: Prefix
+              values: ["$GITHUB_WORKSPACE/", "/tmp/", "/var/tmp/", "/dev/shm/"]
+          matchActions: *deny
