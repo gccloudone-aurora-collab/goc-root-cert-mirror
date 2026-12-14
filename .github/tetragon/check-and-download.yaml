@@ -99,18 +99,19 @@ spec:
               index: 0
               operator: Protocol
               values: ["IPPROTO_TCP"]
-            - &ip
-              index: 1
+            - index: 1
               operator: Family
               values: ["AF_INET", "AF_INET6"]
             - index: 1
               operator: NotSPort
               values: ["53", "80", "443"]
           matchActions: *deny
+        # Tetragon v1.8.0 leaves the sockaddr port at zero outside IPv4/IPv6.
+        # Only NotSPort needs Family. Omitting it for the two nonzero SPort
+        # matches keeps this probe at 7 of 8 argument filter maps.
         - label: nonlocal-tcp-dns
           matchArgs:
             - *tcp
-            - *ip
             - index: 1
               operator: SPort
               values: ["53"]
@@ -124,7 +125,6 @@ spec:
               values: ["/usr/bin/curl"]
           matchArgs:
             - *tcp
-            - *ip
             - index: 1
               operator: SPort
               values: ["80"]
