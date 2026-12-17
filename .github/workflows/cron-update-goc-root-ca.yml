@@ -47,7 +47,7 @@ jobs:
           temp_cert="$(mktemp)"
           trap 'rm -f "$temp_cert" "$temp_cert.pem"' EXIT
 
-          if ! curl -4 -sfL --user-agent "$user_agent" --connect-timeout 15 --max-time 60 \
+          if ! curl -4 -fsSL --user-agent "$user_agent" --connect-timeout 15 --max-time 60 \
             --retry 3 --retry-delay 3 --retry-all-errors "$source_url" -o "$temp_cert"; then
             echo "::warning::Upstream unreachable. Skipping."
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
