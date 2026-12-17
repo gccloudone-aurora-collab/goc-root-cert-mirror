@@ -1,0 +1,276 @@
+---
+# GBS v4: load after checkout; GBS adds host PID and worker scope.
+# File permission checks complement file-open checks; structural changes are detected by Analyze.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicy
+metadata:
+  name: goc-ca-check-and-download
+spec:
+  kprobes:
+    - call: security_file_open
+      syscall: false
+      args:
+        - index: 0
+          type: file
+        - index: 0
+          type: uint32
+          resolve: f_flags
+      selectors:
+        - label: repository-and-runner-integrity
+          matchArgs:
+            - index: 0
+              operator: Prefix
+              values:
+                - $GITHUB_WORKSPACE/
+                - /home/runner/work/_actions/
+                - /opt/runner-cache/externals/
+                - /home/runner/actions-runner/bin/
+                - /home/runner/actions-runner/externals/
+            - index: 0
+              operator: NotPrefix
+              values:
+                - $GITHUB_WORKSPACE/.git/
+            - index: 0
+              operator: NotEqual
+              values:
+                - $GITHUB_WORKSPACE/certs/GoC-GdC-Root-A.crt
+                - $GITHUB_WORKSPACE/certs/GoC-GdC-Root-A.sha256-fingerprint
+            - args:
+                - 1
+              operator: Mask
+              values:
+                - '1'
+                - '2'
+                - '512'
+          matchActions:
+            - action: Override
+              argError: -13
+        - label: unexpected-certificate-writer
+          matchBinaries:
+            - operator: NotIn
+              values:
+                - /usr/bin/cp
+                - /usr/bin/gnucp
+          matchArgs:
+            - index: 0
+              operator: Equal
+              values:
+                - $GITHUB_WORKSPACE/certs/GoC-GdC-Root-A.crt
+            - args:
+                - 1
+              operator: Mask
+              values:
+                - '1'
+                - '2'
+                - '512'
+          matchActions:
+            - action: Override
+              argError: -13
+        - label: unexpected-fingerprint-writer
+          matchBinaries:
+            - operator: NotIn
+              values:
+                - /usr/bin/bash
+          matchArgs:
+            - index: 0
+              operator: Equal
+              values:
+                - $GITHUB_WORKSPACE/certs/GoC-GdC-Root-A.sha256-fingerprint
+            - args:
+                - 1
+              operator: Mask
+              values:
+                - '1'
+                - '2'
+                - '512'
+          matchActions:
+            - action: Override
+              argError: -13
+    - call: security_socket_connect
+      syscall: false
+      args:
+        - index: 0
+          type: socket
+        - index: 1
+          type: sockaddr
+      selectors:
+        - label: unexpected-tcp-port
+          matchArgs:
+            - index: 0
+              operator: Protocol
+              values:
+                - IPPROTO_TCP
+            - index: 1
+              operator: Family
+              values:
+                - AF_INET
+                - AF_INET6
+            - index: 1
+              operator: NotSPort
+              values:
+                - '53'
+                - '80'
+                - '443'
+          matchActions:
+            - action: Override
+              argError: -13
+        - label: nonlocal-tcp-dns
+          matchArgs:
+            - index: 0
+              operator: Protocol
+              values:
+                - IPPROTO_TCP
+            - index: 1
+              operator: SPort
+              values:
+                - '53'
+            - index: 1
+              operator: NotSAddr
+              values:
+                - 127.0.0.0/8
+                - ::1/128
+          matchActions:
+            - action: Override
+              argError: -13
+        - label: unexpected-http-client
+          matchBinaries:
+            - operator: NotIn
+              values:
+                - /usr/bin/curl
+          matchArgs:
+            - index: 0
+              operator: Protocol
+              values:
+                - IPPROTO_TCP
+            - index: 1
+              operator: SPort
+              values:
+                - '80'
+          matchActions:
+            - action: Override
+              argError: -13
+    - call: security_bprm_check
+      syscall: false
+      args:
+        - index: 0
+          type: linux_binprm
+      selectors:
+        - label: unexpected-executable-location
+          matchArgs:
+            - index: 0
+              operator: Prefix
+              values:
+                - $GITHUB_WORKSPACE/
+                - /tmp/
+                - /var/tmp/
+                - /dev/shm/
+          matchActions:
+            - action: Override
+              argError: -13
+        - label: unexpected-shell-git
+          matchBinaries:
+            - operator: In
+              values:
+                - /usr/bin/bash
+          matchArgs:
+            - index: 0
+              operator: Equal
+              values:
+                - /usr/bin/git
+                - /usr/lib/git-core/git
+          matchActions:
+            - action: Override
+              argError: -13
+    - call: security_file_permission
+      syscall: false
+      args:
+        - index: 0
+          type: file
+        - index: 1
+          type: int
+      selectors:
+        - label: host-trust-and-executable-write
+          matchArgs:
+            - index: 0
+              operator: Prefix
+              values:
+                - /etc/ssl/certs/
+                - /usr/local/share/ca-certificates/
+                - /usr/share/ca-certificates/
+                - /etc/pki/
+                - /usr/bin/
+                - /usr/sbin/
+                - /usr/local/bin/
+                - /usr/local/sbin/
+            - index: 1
+              operator: Mask
+              values:
+                - '2'
+                - '8'
+          matchActions:
+            - action: Override
+              argError: -13
+        - label: sensitive-system-config-write
+          matchArgs:
+            - index: 0
+              operator: Equal
+              values:
+                - /etc/ca-certificates.conf
+                - /etc/sudoers
+                - /etc/ld.so.preload
+                - /etc/ld.so.conf
+                - /etc/apt/sources.list
+                - /etc/apk/repositories
+                - /etc/dnf/dnf.conf
+            - index: 1
+              operator: Mask
+              values:
+                - '2'
+                - '8'
+          matchActions:
+            - action: Override
+              argError: -13
+        - label: unused-cloud-credential-paths
+          matchArgs:
+            - index: 0
+              operator: Prefix
+              values:
+                - /home/runner/.aws/
+                - /home/runner/.azure/
+                - /home/runner/.config/gcloud/
+                - /home/runner/.kube/
+                - /home/runner/.ssh/
+                - /home/runner/.config/gh/
+          matchActions:
+            - action: Override
+              argError: -13
+        - label: process-data
+          matchArgs:
+            - index: 0
+              operator: Prefix
+              values:
+                - /proc/
+            - index: 0
+              operator: Postfix
+              values:
+                - /environ
+                - /mem
+          matchActions:
+            - action: Override
+              argError: -13
+        - label: password-files
+          matchBinaries:
+            - operator: NotIn
+              values:
+                - /usr/bin/sudo
+                - /usr/sbin/unix_chkpwd
+          matchArgs:
+            - index: 0
+              operator: Equal
+              values:
+                - /etc/shadow
+                - /etc/gshadow
+                - /etc/security/opasswd
+          matchActions:
+            - action: Override
+              argError: -13

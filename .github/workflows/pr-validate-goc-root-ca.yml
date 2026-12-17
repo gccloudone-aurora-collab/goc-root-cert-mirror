@@ -1,32 +1,30 @@
 ---
+# GBS v4.0.0; capture and replay stay in the same job.
 name: Validate GoC Root CA
-
 on:
   pull_request:
     branches:
       - main
-
 permissions:
   contents: read
   actions: read
-
 jobs:
   validate:
     name: Validate Certificate
     runs-on: ubuntu-latest
-
     steps:
       - name: Start runner capture
         id: sensor
-        uses: gccloudone-aurora-collab/ghost-based-sensors/start@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
-        with:
-          mode: analyze
-
+        uses: gccloudone-aurora-collab/ghost-based-sensors/start@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
       - name: Checkout repository
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
-          persist-credentials: false
-
+          persist-credentials: 'false'
+      - name: Enforce job policy
+        uses: gccloudone-aurora-collab/ghost-based-sensors/protect@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
+        with:
+          policy-file: .github/gbs/protect/${{ github.job }}.yaml
+          fail-on-enforcement: 'true'
       - name: Validate certificate
         shell: bash
         run: |
@@ -41,6 +39,12 @@ jobs:
           # Validate fingerprint
           actual_fp="$(openssl x509 -in "$cert_path" -noout -sha256 -fingerprint | cut -d= -f2)"
           expected_fp="$(tr -d '[:space:]' < "$fingerprint_path")"
+
+          # Verify against a separately approved fingerprint, not just the PR file.
+          if [ "$actual_fp" != "$TRUSTED_ROOT_SHA256" ]; then
+            echo "::error::Certificate differs from the trusted SHA-256 fingerprint. Independently verify and approve a rotation first."
+            exit 1
+          fi
 
           if [ "$actual_fp" != "$expected_fp" ]; then
             echo "::error::Certificate fingerprint mismatch."
@@ -68,34 +72,25 @@ jobs:
             -subject -issuer -dates -sha256 -fingerprint
 
           echo "Certificate validation successful."
-
+        env:
+          TRUSTED_ROOT_SHA256: ${{ vars.GOC_ROOT_A_TRUSTED_SHA256 || 'FE:E0:9E:77:43:BF:D4:3E:D7:D4:D3:ED:50:6C:C7:9D:2D:90:70:FF:A9:29:91:16:87:D4:27:33:70:BE:A3:06' }}
       - name: Stop runner capture
         id: stop_sensor
         if: ${{ always() && steps.sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
-        with:
-          mode: analyze
-
-      - name: Analyze capture with validation rules
+        uses: gccloudone-aurora-collab/ghost-based-sensors/stop@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
+      - name: Analyze runner capture
+        id: analyze
         if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}
-        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@1f89cb63de748bd39388edf16adb759df2f7f036 # v1.2.1
+        uses: gccloudone-aurora-collab/ghost-based-sensors/analyze@003a919b7c4b2e00c277d815bc271133689290c3 # v4.0.0
         with:
           capture-image-ref: ${{ steps.sensor.outputs.capture-image-ref }}
-          custom-rule-file: '${{ github.workspace }}/.github/falco/${{ github.job }}.yaml'
-          cicd-rules: false
-          extract-processes: true
-          extract-connections: true
-          extract-dns: true
-          extract-written-files: true
-          extract-containers: true
-          # Stop already uploads hashes. Skip the immediate re-download during replay.
-          extract-hashes: false
-
-      - name: Archive validation evidence
-        if: ${{ !cancelled() && steps.stop_sensor.outcome == 'success' }}
-        uses: actions/upload-artifact/merge@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: evidence-validate-${{ github.run_attempt }}
-          pattern: "{capture,hashes}"
-          delete-merged: true
-          retention-days: 7
+          policy-file: .github/gbs/analyze/${{ github.job }}.yaml
+          cicd-rules: 'true'
+          extract-processes: 'true'
+          extract-connections: 'true'
+          extract-dns: 'true'
+          extract-written-files: 'true'
+          extract-containers: 'true'
+          extract-hashes: 'true'
+          report-details: 'true'
+          detection-context: 'true'

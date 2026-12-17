@@ -1,0 +1,433 @@
+---
+# GBS v4: original job baseline plus reusable CI/CD integrity detections.
+# Capture begins before checkout; Protect starts afterward.
+- macro: goc_common_worker
+  condition: >
+    container.id = host and proc.aname = Runner.Worker
+- macro: goc_common_sensor
+  condition: >
+    (proc.acmdline contains "/_actions/gccloudone-aurora-collab/ghost-based-sensors/" or proc.args contains "/_actions/gccloudone-aurora-collab/ghost-based-sensors/")
+- macro: goc_common_open
+  condition: >
+    evt.type in (open, openat, openat2, creat) and evt.rawres >= 0
+- macro: goc_common_exec
+  condition: >
+    evt.type in (execve, execveat) and evt.rawres = 0
+- macro: goc_common_checkout
+  condition: >
+    proc.exepath = /usr/bin/git and proc.args startswith "checkout " and proc.aexepath[1] endswith "/bin/node" and proc.acmdline[1]
+    contains "/_actions/actions/checkout/"
+- macro: goc_common_checkout_action
+  condition: >
+    proc.exepath endswith "/bin/node" and proc.args contains "/_actions/actions/checkout/"
+- macro: goc_common_runner_worker
+  condition: >
+    proc.exepath regex '^/home/runner/actions-runner/(cached/[^/]+/)?bin/Runner[.]Worker$'
+- macro: goc_common_known_node_action
+  condition: >
+    proc.exepath regex '^/opt/runner-cache/externals/node[0-9]+/bin/node$' and proc.aexepath[1] regex '^/home/runner/actions-runner/(cached/[^/]+/)?bin/Runner[.]Worker$'
+    and proc.args regex '^/home/runner/work/_actions/(actions/checkout|actions/upload-artifact|actions/download-artifact|gccloudone-aurora-collab/ghost-based-sensors)/[^/]+/.*$'
+- list: goc_common_integrity_paths
+  items:
+    - /home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/.github/workflows
+    - /home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/.github/gbs
+    - /home/runner/work/_actions
+    - /opt/runner-cache/externals
+    - /home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/certs
+- list: goc_common_phase3_host_integrity_paths
+  items:
+    - /etc/ssl/certs
+    - /usr/local/share/ca-certificates
+    - /usr/share/ca-certificates
+    - /etc/pki
+    - /etc/sudoers.d
+    - /etc/ld.so.conf.d
+    - /etc/systemd/system
+    - /usr/bin
+    - /usr/sbin
+    - /usr/local/bin
+    - /usr/local/sbin
+    - /bin
+    - /sbin
+    - /etc/apt/sources.list.d
+    - /etc/apt/apt.conf.d
+    - /etc/apt/keyrings
+    - /etc/yum.repos.d
+    - /etc/dnf/repos.d
+    - /etc/apk/keys
+    - /etc/ca-certificates.conf
+    - /etc/sudoers
+    - /etc/ld.so.preload
+    - /etc/ld.so.conf
+    - /etc/apt/sources.list
+    - /etc/apk/repositories
+    - /etc/dnf/dnf.conf
+    - /home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/.git/hooks
+- macro: goc_common_runner_binary_path
+  condition: >
+    (fs.path.name regex '^/home/runner/actions-runner/(cached/[^/]+/)?(bin|externals)(/.*)?$'
+      or fs.path.source regex '^/home/runner/actions-runner/(cached/[^/]+/)?(bin|externals)(/.*)?$'
+      or (not evt.type in (symlink, symlinkat)
+        and fs.path.target regex '^/home/runner/actions-runner/(cached/[^/]+/)?(bin|externals)(/.*)?$')
+      or (evt.type in (fchmod, fchown)
+        and fd.name regex '^/home/runner/actions-runner/(cached/[^/]+/)?(bin|externals)(/.*)?$'))
+- macro: goc_common_known_action_shell_env_output
+  condition: >
+    proc.exepath = /usr/bin/bash and user.name = runner and evt.type = openat and proc.aexepath[1] regex '^/opt/runner-cache/externals/node[0-9]+/bin/node$'
+    and ((proc.aexepath[2] regex '^/home/runner/actions-runner/(cached/[^/]+/)?bin/Runner[.]Worker$'
+      and proc.acmdline[1] regex '(^| )/home/runner/work/_actions/(actions/checkout|actions/upload-artifact|actions/download-artifact|gccloudone-aurora-collab/ghost-based-sensors)/[^/]+/[^
+    ]+( |$)')
+      or proc.pname = MainThread)
+    and fd.name regex '^/home/runner/work/_temp/_runner_file_commands/(set_env|set_output)_[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$'
+- macro: goc_check_worker
+  condition: >
+    container.id = host and proc.aname = Runner.Worker
+- macro: goc_check_exec
+  condition: >
+    evt.type in (execve, execveat) and evt.rawres = 0 and goc_check_worker
+- macro: goc_check_node
+  condition: >
+    proc.exepath regex '/(opt/runner-cache|home/runner/actions-runner/(cached/[^/]+|[^/]+))/externals/node[0-9]+/bin/node'
+    or proc.exepath regex '/home/runner/actions-runner/externals/node[0-9]+/bin/node'
+- list: goc_check_tools
+  items:
+    - /usr/bin/basename
+    - /usr/bin/bash
+    - /usr/bin/cmp
+    - /usr/bin/cp
+    - /usr/bin/curl
+    - /usr/bin/cut
+    - /usr/bin/dash
+    - /usr/bin/docker
+    - /usr/bin/envsubst
+    - /usr/bin/gettext
+    - /usr/bin/git
+    - /usr/bin/gnucp
+    - /usr/bin/gnumv
+    - /usr/bin/gnurm
+    - /usr/bin/grep
+    - /usr/bin/jq
+    - /usr/bin/mkdir
+    - /usr/bin/mktemp
+    - /usr/bin/mv
+    - /usr/bin/openssl
+    - /usr/bin/rm
+    - /usr/bin/sed
+    - /usr/bin/tr
+    - /usr/bin/uname
+    - /usr/lib/cargo/bin/coreutils/basename
+    - /usr/lib/cargo/bin/coreutils/cut
+    - /usr/lib/cargo/bin/coreutils/mkdir
+    - /usr/lib/cargo/bin/coreutils/mktemp
+    - /usr/lib/cargo/bin/coreutils/tr
+    - /usr/lib/cargo/bin/coreutils/uname
+    - /usr/lib/git-core/git
+    - /usr/lib/git-core/git-remote-http
+    - /usr/lib/git-core/git-remote-https
+- rule: GoC CA Check Unexpected Executable
+  desc: A workflow descendant executed a binary outside the job inventory.
+  condition: >
+    (goc_check_exec and not (proc.exepath in (goc_check_tools) or goc_check_node)) and not goc_common_sensor
+  output: >
+    GoC CA Check Unexpected Executable (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags:
+    - goc_ca_baseline
+    - check
+- rule: GoC CA Check Unexpected TCP Connection
+  desc: A workflow descendant initiated TCP outside the expected executable and remote-port pairs.
+  condition: >
+    (evt.type = connect and (evt.rawres = 0 or evt.res = EINPROGRESS) and goc_check_worker and fd.type in (ipv4, ipv6)
+    and fd.l4proto = tcp and fd.rport > 0 and not (
+      (fd.rport = 443 and (goc_check_node or proc.exepath in ('/usr/lib/git-core/git-remote-http', '/usr/lib/git-core/git-remote-https')))
+    or
+      (proc.exepath = /usr/bin/curl and fd.rport in (80, 443)) or
+      (fd.rport = 53 and (fd.rnet = '127.0.0.0/8' or fd.rip = '::1')))) and not goc_common_sensor
+  output: >
+    GoC CA Check Unexpected TCP Connection (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type remote=%fd.rip
+    port=%fd.rport)
+  source: syscall
+  priority: WARNING
+  tags:
+    - goc_ca_baseline
+    - check
+- rule: GoC CA Check Unexpected Repository Write
+  desc: A workflow process opened a working-tree file for writing outside checkout or the two expected update outputs.
+  condition: >
+    evt.type in (open, openat, openat2, creat) and evt.is_open_write = true and evt.rawres >= 0 and goc_check_worker
+    and fd.name startswith '/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/' and not (fd.name startswith
+    '/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/.git/' or (proc.exepath = /usr/bin/git and proc.pname
+    in (node, MainThread) and proc.args startswith 'checkout ') or
+      (fd.name = /home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/certs/GoC-GdC-Root-A.crt and proc.exepath
+    in (/usr/bin/gnucp, /usr/bin/cp) and proc.pname = bash) or
+      (fd.name = /home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/certs/GoC-GdC-Root-A.sha256-fingerprint
+    and proc.exepath = /usr/bin/bash))
+  output: >
+    GoC CA Check Unexpected Repository Write (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type
+    file=%fd.name)
+  source: syscall
+  priority: WARNING
+  tags:
+    - goc_ca_baseline
+    - check
+- rule: GoC CA Check Unexpected Docker Command
+  desc: Docker executed outside recognizable GBS lifecycle tooling.
+  condition: >
+    goc_check_exec and proc.exepath = /usr/bin/docker and not goc_common_sensor
+  output: >
+    GoC CA Check Unexpected Docker Command (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags:
+    - goc_ca_baseline
+    - check
+- rule: GoC CA Check Unexpected Certificate Fetch
+  desc: curl executed outside the expected single upstream download command.
+  condition: >
+    goc_check_exec and proc.exepath = /usr/bin/curl and not (proc.pname = bash and
+      proc.args startswith '-4 -sfL --user-agent Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko)
+    Chrome/120.0.0.0 Safari/537.36' and
+      proc.args regex '.{122} --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 --retry-all-errors http://pki-icp[.]canada[.]ca/aia/GoC-GdC-Root-A[.]crt
+    -o /tmp/tmp[.][a-zA-Z0-9]+')
+  output: >
+    GoC CA Check Unexpected Certificate Fetch (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags:
+    - goc_ca_baseline
+    - check
+- rule: GoC CA Check Unexpected OpenSSL Command
+  desc: OpenSSL executed outside PEM conversion and SHA-256 fingerprinting.
+  condition: >
+    goc_check_exec and proc.exepath = /usr/bin/openssl and not (proc.pname = bash and
+      proc.args regex 'x509 -in /tmp/tmp[.][A-Za-z0-9]+ (-outform PEM -out /tmp/tmp[.][A-Za-z0-9]+[.]pem|-noout -sha256
+    -fingerprint)')
+  output: >
+    GoC CA Check Unexpected OpenSSL Command (process=%proc.name exe=%proc.exepath parent=%proc.pname event=%evt.type)
+  source: syscall
+  priority: WARNING
+  tags:
+    - goc_ca_baseline
+    - check
+- rule: GoC CA Check Unexpected Git Remote
+  desc: Git started HTTP transport for a different remote or repository.
+  condition: >
+    goc_check_exec and proc.exepath in (/usr/lib/git-core/git-remote-http, /usr/lib/git-core/git-remote-https) and not
+    (proc.args in ('origin https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror',
+                           'origin https://github.com/gccloudone-aurora-collab/goc-root-cert-mirror.git'))
+  output: >
+    GoC CA Check unexpected Git HTTP transport (exe=%proc.exepath parent=%proc.pname)
+  source: syscall
+  priority: WARNING
+  tags:
+    - goc_ca_baseline
+    - check
+- rule: GoC CA Check Unexpected Shell Git
+  desc: Checkout uses Git through Node. The certificate comparison shell has no Git operations.
+  condition: >
+    goc_check_exec and proc.exepath in (/usr/bin/git, /usr/lib/git-core/git) and proc.pname = bash
+  output: >
+    GoC CA Check shell invoked Git (exe=%proc.exepath parent=%proc.pname)
+  source: syscall
+  priority: WARNING
+  tags:
+    - goc_ca_baseline
+    - check
+- rule: GoC CA Protected Path Structural Modification
+  desc: A protected path was removed, renamed, linked or had permissions changed.
+  condition: >
+    evt.type in (unlink, unlinkat, rmdir, rename, renameat, renameat2,
+      link, linkat, symlink, symlinkat, chmod, fchmod, fchmodat,
+      chown, fchown, lchown, fchownat)
+    and evt.rawres >= 0 and (fs.path.name pmatch (goc_common_integrity_paths)
+      or fs.path.source pmatch (goc_common_integrity_paths)
+      or (not evt.type in (symlink, symlinkat)
+        and fs.path.target pmatch (goc_common_integrity_paths))
+      or (evt.type in (fchmod, fchown)
+        and fd.name pmatch (goc_common_integrity_paths))
+      or goc_common_runner_binary_path
+      or (container.id = host and (
+        fs.path.name pmatch (goc_common_phase3_host_integrity_paths)
+        or fs.path.source pmatch (goc_common_phase3_host_integrity_paths)
+        or (not evt.type in (symlink, symlinkat)
+          and fs.path.target pmatch (goc_common_phase3_host_integrity_paths))
+        or (evt.type in (fchmod, fchown)
+          and fd.name pmatch (goc_common_phase3_host_integrity_paths)))))
+    and not goc_common_checkout and not goc_common_checkout_action
+  output: >
+    Protected path modified path=%fs.path.name source=%fs.path.source target=%fs.path.target source_raw=%fs.path.sourceraw
+    target_raw=%fs.path.targetraw file=%fd.name (process=%proc.name exe=%proc.exepath parent=%proc.pname pid=%proc.pid
+    event=%evt.type user=%user.name)
+  priority: CRITICAL
+  source: syscall
+  tags:
+    - github_actions
+    - build_integrity
+- rule: GoC CA Runner Binary Write
+  desc: A process opened a GitHub runner binary directory file for writing.
+  condition: >
+    goc_common_open and container.id = host and evt.is_open_write = true and fd.name regex '^/home/runner/actions-runner/(cached/[^/]+/)?(bin|externals)(/.*)?$'
+  output: >
+    Runner binary opened for writing file=%fd.name (process=%proc.name exe=%proc.exepath parent=%proc.pname pid=%proc.pid
+    event=%evt.type user=%user.name)
+  priority: CRITICAL
+  source: syscall
+  tags:
+    - github_actions
+    - build_integrity
+- rule: GoC CA Sensitive System Configuration Write
+  desc: A host process opened a protected system, package configuration or root dependency lockfile for writing.
+  condition: >
+    goc_common_open and container.id = host and evt.is_open_write = true and fd.name pmatch (goc_common_phase3_host_integrity_paths)
+    and not fd.name startswith "/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/.git/hooks/" and not goc_common_checkout
+    and not goc_common_checkout_action
+  output: >
+    Sensitive system or dependency configuration opened for writing file=%fd.name (process=%proc.name exe=%proc.exepath
+    parent=%proc.pname pid=%proc.pid event=%evt.type user=%user.name)
+  priority: CRITICAL
+  source: syscall
+  tags:
+    - github_actions
+    - build_integrity
+- rule: GoC CA Unexpected Git Hook Write
+  desc: A process opened a repository Git hook for writing.
+  condition: >
+    goc_common_open and evt.is_open_write = true and fd.name startswith "/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/.git/hooks/"
+    and not (goc_common_checkout_action or proc.exepath in (/usr/bin/git, /usr/lib/git-core/git))
+  output: >
+    Unexpected Git hook write file=%fd.name (process=%proc.name exe=%proc.exepath parent=%proc.pname pid=%proc.pid event=%evt.type
+    user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags:
+    - github_actions
+    - build_integrity
+- rule: GoC CA Workflow Command File Write
+  desc: An unexpected host process opened a runner workflow command file for writing.
+  condition: >
+    goc_common_open and container.id = host and evt.is_open_write = true and fd.name startswith "/home/runner/work/_temp/_runner_file_commands/"
+    and (fd.name contains "/set_env_" or fd.name contains "/add_path_"
+      or fd.name contains "/set_output_" or fd.name contains "/save_state_")
+    and not goc_common_runner_worker and not goc_common_known_node_action and not goc_common_known_action_shell_env_output
+     and not (proc.exepath = /usr/bin/bash and fd.name contains "/set_output_")
+  output: >
+    Unexpected workflow command file write file=%fd.name (process=%proc.name exe=%proc.exepath parent=%proc.pname pid=%proc.pid
+    parent_exe=%proc.aexepath[1] grandparent_exe=%proc.aexepath[2] open_read=%evt.is_open_read open_write=%evt.is_open_write
+    event=%evt.type user=%user.name)
+  priority: NOTICE
+  source: syscall
+  tags:
+    - github_actions
+    - workflow_integrity
+- rule: GoC CA Security Tool Control Command
+  desc: A host process executed a command that can alter kernel monitoring or security configuration.
+  condition: >
+    goc_common_exec and container.id = host and (proc.name in (bpftool, rmmod, insmod)
+      or (proc.name = modprobe and proc.args startswith "-r ")
+      or (proc.name = sysctl and proc.args startswith "-w "))
+  output: >
+    Security tool control command executed (process=%proc.name exe=%proc.exepath parent=%proc.pname pid=%proc.pid event=%evt.type
+    user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags:
+    - github_actions
+    - sensor_integrity
+- rule: GoC CA Unexpected Recording File Access
+  desc: A host process opened the private GBS recording outside recognizable lifecycle tooling.
+  condition: >
+    goc_common_open and container.id = host and fd.name regex '^/home/runner/work/_temp/gbs[.][A-Za-z0-9]{12}/(capture[.]scap|evidence[.]jsonl)$'
+    and not (proc.exepath in (/usr/bin/install, /usr/bin/coreutils)
+      and proc.acmdline contains "/_actions/gccloudone-aurora-collab/ghost-based-sensors/")
+    and not (proc.exepath startswith "/usr/bin/python"
+      and proc.args contains "/_actions/gccloudone-aurora-collab/ghost-based-sensors/"
+      and proc.args contains "/common/evidence.py")
+  output: >
+    Unexpected private recording file access file=%fd.name (process=%proc.name exe=%proc.exepath parent=%proc.pname pid=%proc.pid
+    event=%evt.type user=%user.name)
+  priority: CRITICAL
+  source: syscall
+  tags:
+    - github_actions
+    - sensor_integrity
+- rule: GoC CA Cross Process Memory Operation
+  desc: A host process performed a successful cross-process memory or ptrace operation.
+  condition: >
+    container.id = host and evt.type in (ptrace, process_vm_readv, process_vm_writev) and evt.rawres >= 0
+  output: >
+    Cross process memory operation (process=%proc.name exe=%proc.exepath parent=%proc.pname pid=%proc.pid event=%evt.type
+    user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags:
+    - github_actions
+    - credentials
+- rule: GoC CA Unexpected Git Config Access
+  desc: Non-Git host process opened repository Git configuration.
+  condition: >
+    goc_common_open and goc_common_worker and fd.name = "/home/runner/work/goc-root-cert-mirror/goc-root-cert-mirror/.git/config"
+    and not (proc.exepath in (/usr/bin/git, /usr/lib/git-core/git, /usr/lib/git-core/git-remote-http, /usr/lib/git-core/git-remote-https)
+    or goc_common_checkout_action)
+  output: >
+    Unexpected Git configuration access file=%fd.name (exe=%proc.exepath parent=%proc.pname pid=%proc.pid event=%evt.type
+    user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags:
+    - github_actions
+    - goc_root_ca
+- rule: GoC CA Unexpected Docker Socket Connection
+  desc: Job process outside recognizable sensor tooling connected to the Docker socket.
+  condition: >
+    goc_common_worker and evt.type = connect and (evt.rawres >= 0 or evt.rawres = -115) and fd.type = unix and (fd.name
+    contains "/var/run/docker.sock" or fd.name contains "/run/docker.sock") and not goc_common_sensor and proc.exepath
+    != /usr/bin/docker
+  output: >
+    Unexpected Docker socket connection socket=%fd.name (exe=%proc.exepath parent=%proc.pname pid=%proc.pid event=%evt.type
+    user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags:
+    - github_actions
+    - goc_root_ca
+- rule: GoC CA Unexpected Docker Credential Read
+  desc: Job process outside Docker or GBS opened registry authentication configuration.
+  condition: >
+    goc_common_worker and goc_common_open and evt.is_open_read = true and fd.name = "/home/runner/.docker/config.json"
+    and proc.exepath != /usr/bin/docker and not goc_common_sensor
+  output: >
+    Unexpected Docker credential read file=%fd.name (exe=%proc.exepath parent=%proc.pname pid=%proc.pid event=%evt.type
+    user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags:
+    - github_actions
+    - goc_root_ca
+- rule: GoC CA Unexpected UDP Transmission
+  desc: Job process sent UDP outside local DNS endpoints.
+  condition: >
+    goc_common_worker and evt.type in (sendto, sendmsg, sendmmsg, write, writev) and evt.rawres > 0 and fd.type in (ipv4,
+    ipv6) and fd.l4proto = udp and fd.rip exists and fd.rport exists and not (fd.rport = 53 and (fd.rnet = "127.0.0.0/8"
+    or fd.rip = "::1"))
+  output: >
+    Unexpected UDP transmission remote=%fd.rip port=%fd.rport (exe=%proc.exepath parent=%proc.pname pid=%proc.pid event=%evt.type
+    user=%user.name)
+  priority: WARNING
+  source: syscall
+  tags:
+    - github_actions
+    - goc_root_ca
+- rule: GoC CA Cloud Metadata Connection
+  desc: The download job attempted a direct connection to a known cloud metadata endpoint.
+  condition: >
+    goc_common_worker and evt.type = connect and (evt.rawres >= 0 or evt.rawres in (-115, -114)) and fd.type in (ipv4,
+    ipv6) and fd.rip in ("169.254.169.254", "fd00:ec2::254")
+  output: >
+    Cloud metadata connection remote=%fd.rip port=%fd.rport (exe=%proc.exepath parent=%proc.pname pid=%proc.pid event=%evt.type
+    user=%user.name)
+  priority: CRITICAL
+  source: syscall
+  tags:
+    - github_actions
+    - goc_root_ca
